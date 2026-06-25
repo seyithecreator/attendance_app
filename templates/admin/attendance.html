@@ -1,0 +1,74 @@
+{% extends "admin/base.html" %}
+{% block title %}Attendance — {{ sess.course_code }}{% endblock %}
+{% block page_title %}Attendance Register{% endblock %}
+
+{% block content %}
+<div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:1.5rem;flex-wrap:wrap;gap:.75rem">
+  <div>
+    <div style="display:flex;align-items:center;gap:.75rem;margin-bottom:.35rem">
+      <span class="badge badge-primary" style="font-size:.82rem;padding:.3rem .85rem">{{ sess.course_code }}</span>
+      {% if sess.expires_at >= now %}
+        <span class="badge badge-success badge-dot">Session Active</span>
+      {% else %}
+        <span class="badge badge-gray">Session Expired</span>
+      {% endif %}
+    </div>
+    <h2 style="margin:0 0 .2rem;font-size:1.2rem">{{ sess.course_name }}</h2>
+    <p style="margin:0;font-size:.8rem;color:var(--text-muted)">
+      Generated {{ sess.created_at }} UTC &nbsp;·&nbsp; Expires {{ sess.expires_at }} UTC
+    </p>
+  </div>
+  <div style="display:flex;gap:.5rem" class="no-print">
+    <button onclick="window.print()" class="btn btn-outline btn-sm">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      Print
+    </button>
+    {% if sess.expires_at >= now %}
+    <a href="{{ url_for('admin_qr_display', session_id=sess.id) }}" class="btn btn-primary btn-sm">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      Show QR
+    </a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    Attendance Register
+    <span class="badge badge-success" style="font-size:.8rem;padding:.3rem .8rem">{{ records|length }} present</span>
+  </div>
+  {% if records %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Full Name</th>
+          <th>Matric Number</th>
+          <th>School Email</th>
+          <th>Time Marked</th>
+          <th>IP Address</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in records %}
+        <tr>
+          <td style="color:var(--text-muted);font-size:.8rem">{{ loop.index }}</td>
+          <td style="font-weight:600">{{ r.student_name }}</td>
+          <td><code style="background:var(--primary-light);color:var(--primary);padding:.1rem .45rem;border-radius:5px;font-size:.82rem">{{ r.matric_number }}</code></td>
+          <td style="color:var(--text-muted);font-size:.85rem">{{ r.school_email }}</td>
+          <td style="color:var(--text-muted);font-size:.8rem">{{ r.marked_at }}</td>
+          <td style="color:var(--text-muted);font-size:.78rem;font-family:monospace">{{ r.ip_address or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card-body" style="text-align:center;padding:3rem;color:var(--text-muted)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width:40px;height:40px;margin:0 auto 1rem;display:block;opacity:.35"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    No attendance records yet for this session.
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

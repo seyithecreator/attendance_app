@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{% if success %}Attendance Recorded{% else %}Could Not Mark{% endif %}{% endblock %}
+{% block content %}
+<div class="result-page">
+  {% if success %}
+    <div class="result-icon success">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+    </div>
+    <h2 style="color:var(--success)">Attendance Recorded!</h2>
+    <p class="result-msg">{{ message }}</p>
+    <p style="font-size:.82rem;color:var(--text-muted)">You may safely close this page.</p>
+  {% elif already %}
+    <div class="result-icon warning">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+    </div>
+    <h2 style="color:var(--warning)">Already Marked</h2>
+    <p class="result-msg">{{ message }}</p>
+  {% else %}
+    <div class="result-icon error">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>
+      </svg>
+    </div>
+    <h2 style="color:var(--danger)">Could Not Mark Attendance</h2>
+    <p class="result-msg">{{ message }}</p>
+    <div style="display:flex;gap:.75rem;justify-content:center;margin-top:1rem">
+      <a href="{{ url_for('student_scan') }}" class="btn btn-primary btn-sm">Try Again</a>
+      <a href="{{ url_for('index') }}" class="btn btn-outline btn-sm">Home</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

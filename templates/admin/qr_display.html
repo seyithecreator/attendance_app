@@ -1,0 +1,122 @@
+{% extends "admin/base.html" %}
+{% block title %}QR — {{ sess.course_code }}{% endblock %}
+{% block page_title %}Live QR Code{% endblock %}
+
+{% block content %}
+<div class="qr-page">
+
+  <!-- Print header -->
+  <div class="print-only" style="text-align:center;margin-bottom:1rem">
+    <h2>{{ sess.course_name }} ({{ sess.course_code }})</h2>
+    <p style="color:#666">Scan to mark attendance &bull; Valid 30 min from {{ sess.created_at }} UTC</p>
+  </div>
+
+  <!-- Actions bar -->
+  <div class="no-print" style="display:flex;gap:.75rem;margin-bottom:1.5rem;align-self:stretch;justify-content:space-between">
+    <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline btn-sm">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><polyline points="15 18 9 12 15 6"/></svg>
+      Dashboard
+    </a>
+    <div style="display:flex;gap:.5rem">
+      <button onclick="window.print()" class="btn btn-outline btn-sm no-print">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        Print
+      </button>
+      <a href="{{ url_for('admin_attendance', session_id=sess.id) }}" class="btn btn-ghost btn-sm no-print">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        Live Register
+      </a>
+    </div>
+  </div>
+
+  <!-- Course info -->
+  <div class="qr-course-info no-print">
+    <span class="badge badge-primary" style="font-size:.8rem;padding:.3rem .9rem">{{ sess.course_code }}</span>
+    <h2>{{ sess.course_name }}</h2>
+    <p class="subtitle">Session started {{ sess.created_at }} UTC</p>
+  </div>
+
+  <!-- QR Frame -->
+  <div class="qr-frame" id="qr-wrap">
+    <img id="qr-img" src="{{ url_for('qr_image', session_id=sess.id) }}?t={{ sess.id }}" alt="Attendance QR Code" />
+    <div class="qr-refresh-overlay" id="qr-overlay">
+      <div class="spinner" style="width:28px;height:28px;border-width:3px;color:var(--primary)"></div>
+      <span>Refreshing QR…</span>
+    </div>
+  </div>
+
+  <!-- Session countdown -->
+  <div class="countdown-box no-print">
+    <div class="countdown-label">Session closes in</div>
+    <div class="countdown-value" id="sess-timer"></div>
+  </div>
+
+  <!-- QR rotation hint -->
+  <p class="qr-rotate-hint no-print" id="rotate-hint">
+    QR refreshes in <span id="rotate-timer">—</span> — students must scan the current code
+  </p>
+
+  <p style="font-size:.78rem;color:var(--text-muted);text-align:center;margin-top:1rem" class="no-print">
+    Students scan using the <strong>QR Attendance</strong> student portal on their device.
+  </p>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const expiresAt       = new Date("{{ sess.expires_at }}Z");
+const rotationSeconds = {{ rotation_seconds }};
+let sessionDead = false;
+
+function pad(n) { return String(n).padStart(2, '0'); }
+
+/* Session countdown */
+function updateSessionTimer() {
+  const diff = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+  const el   = document.getElementById('sess-timer');
+  if (diff === 0) {
+    el.textContent = 'EXPIRED';
+    el.className = 'countdown-value expired';
+    sessionDead = true;
+    document.getElementById('rotate-hint').style.display = 'none';
+    clearInterval(sessionInterval);
+    return;
+  }
+  const m = Math.floor(diff / 60), s = diff % 60;
+  el.textContent = `${pad(m)}:${pad(s)}`;
+  el.className = 'countdown-value' + (diff < 300 ? ' warning' : '');
+}
+
+/* QR rotation countdown + image refresh */
+function rotateSecondsLeft() {
+  return rotationSeconds - (Math.floor(Date.now() / 1000) % rotationSeconds);
+}
+
+function updateRotateTimer() {
+  if (sessionDead) return;
+  const left = rotateSecondsLeft();
+  document.getElementById('rotate-timer').textContent = `${left}s`;
+  if (left === rotationSeconds || left === rotationSeconds - 1) {
+    refreshQr();
+  }
+}
+
+function refreshQr() {
+  if (sessionDead) return;
+  const overlay = document.getElementById('qr-overlay');
+  overlay.classList.add('show');
+  const img = document.getElementById('qr-img');
+  const src = "{{ url_for('qr_image', session_id=sess.id) }}?t=" + Date.now();
+  const tmp = new Image();
+  tmp.onload = () => { img.src = src; overlay.classList.remove('show'); };
+  tmp.onerror = () => { overlay.classList.remove('show'); };
+  tmp.src = src;
+}
+
+updateSessionTimer();
+updateRotateTimer();
+const sessionInterval = setInterval(updateSessionTimer, 1000);
+setInterval(updateRotateTimer, 1000);
+</script>
+{% endblock %}

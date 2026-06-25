@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}QR Attendance System{% endblock %}
+{% block content %}
+<div class="landing-hero">
+  <div class="hero-icon">
+    <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" style="width:36px;height:36px">
+      <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
+      <rect x="3" y="14" width="7" height="7"/><rect x="14" y="18" width="3" height="3"/>
+      <rect x="19" y="14" width="2" height="2"/>
+    </svg>
+  </div>
+  <h1>Smart QR Attendance</h1>
+  <p>Fast, secure, and tamper-resistant class attendance tracking.</p>
+
+  <div class="portal-cards">
+    <div class="portal-card">
+      <div class="card-icon purple">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:26px;height:26px">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </div>
+      <h3>Staff</h3>
+      <p>Manage courses, generate time-limited QR codes, and track attendance in real time.</p>
+      <a href="{{ url_for('admin_login') }}" class="btn-portal purple">Staff Portal</a>
+    </div>
+    <div class="portal-card">
+      <div class="card-icon green">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:26px;height:26px">
+          <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
+          <circle cx="12" cy="7" r="4"/>
+        </svg>
+      </div>
+      <h3>Student</h3>
+      <p>Sign in with your details and scan the QR code to mark your attendance instantly.</p>
+      <a href="{{ url_for('student_login') }}" class="btn-portal green">Mark Attendance</a>
+    </div>
+  </div>
+
+  <p style="margin-top:2.5rem;font-size:.8rem;color:var(--text-muted)">
+    QR codes expire after 30 minutes &nbsp;·&nbsp; Rotate every 2 minutes &nbsp;·&nbsp; One mark per student per session
+  </p>
+</div>
+{% endblock %}

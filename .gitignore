@@ -1,0 +1,10 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+attendance.db
+*.pkl
+*.pem
+.env
+.DS_Store
+*.tmp.*

@@ -1,0 +1,66 @@
+{% extends "admin/base.html" %}
+{% block title %}Staff Accounts{% endblock %}
+{% block page_title %}Staff Accounts{% endblock %}
+
+{% block content %}
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem">
+  <p style="margin:0;color:var(--text-muted);font-size:.875rem">Manage who can log in and generate QR codes.</p>
+  <a href="{{ url_for('admin_staff_new') }}" class="btn btn-primary btn-sm">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Add Staff
+  </a>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Username</th>
+          <th>Role</th>
+          <th>Created</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in staff %}
+        <tr>
+          <td>
+            <div style="display:flex;align-items:center;gap:.65rem">
+              <div style="width:32px;height:32px;border-radius:50%;background:{% if s.role=='superadmin' %}linear-gradient(135deg,var(--primary),var(--secondary)){% else %}var(--primary-light){% endif %};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.82rem;color:{% if s.role=='superadmin' %}#fff{% else %}var(--primary){% endif %};flex-shrink:0">
+                {{ (s.display_name or s.username)[0].upper() }}
+              </div>
+              <span style="font-weight:600;font-size:.875rem">{{ s.display_name or s.username }}</span>
+              {% if s.id == session.admin_id %}
+                <span class="badge badge-primary" style="font-size:.68rem">You</span>
+              {% endif %}
+            </div>
+          </td>
+          <td style="color:var(--text-muted);font-size:.85rem;font-family:monospace">{{ s.username }}</td>
+          <td>
+            {% if s.role == 'superadmin' %}
+              <span class="badge role-super" style="font-size:.72rem">Superadmin</span>
+            {% else %}
+              <span class="badge badge-gray" style="font-size:.72rem">Staff</span>
+            {% endif %}
+          </td>
+          <td style="color:var(--text-muted);font-size:.8rem">{{ s.created_at }}</td>
+          <td style="text-align:right">
+            {% if s.id != session.admin_id %}
+            <form method="POST" action="{{ url_for('admin_staff_delete', staff_id=s.id) }}"
+                  onsubmit="return confirm('Remove {{ s.display_name or s.username }}?')">
+              <button type="submit" class="btn btn-sm" style="background:var(--danger-light);color:var(--danger);border:none">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+                Remove
+              </button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

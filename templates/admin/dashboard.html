@@ -1,0 +1,131 @@
+{% extends "admin/base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<!-- Stats -->
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-label">Total Courses</div>
+    <div class="stat-value">{{ courses|length }}</div>
+    <div class="stat-icon purple">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Total Sessions</div>
+    <div class="stat-value">{{ total_sessions }}</div>
+    <div class="stat-icon amber">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="18" width="3" height="3"/></svg>
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Unique Students</div>
+    <div class="stat-value">{{ total_students }}</div>
+    <div class="stat-icon green">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+    </div>
+  </div>
+</div>
+
+<!-- Courses -->
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem">
+  <h3 style="margin:0;font-size:1rem">Courses</h3>
+  <a href="{{ url_for('admin_new_course') }}" class="btn btn-primary btn-sm">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Add Course
+  </a>
+</div>
+
+{% if courses %}
+<div class="course-grid" style="margin-bottom:2rem">
+  {% for c in courses %}
+  <div class="course-card">
+    <span class="course-code-badge">{{ c.code }}</span>
+    <h4>{{ c.name }}</h4>
+    <form method="POST" action="{{ url_for('admin_generate_session', course_id=c.id) }}" style="margin-top:auto">
+      <button type="submit" class="btn btn-ghost btn-sm" style="width:100%;justify-content:center">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        Generate QR
+      </button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card" style="margin-bottom:2rem">
+  <div class="card-body" style="text-align:center;padding:2rem;color:var(--text-muted)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width:40px;height:40px;margin:0 auto 1rem;display:block;opacity:.4"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+    <p style="margin:0 0 1rem">No courses yet.</p>
+    <a href="{{ url_for('admin_new_course') }}" class="btn btn-primary btn-sm">Add your first course</a>
+  </div>
+</div>
+{% endif %}
+
+<!-- Recent Sessions -->
+<div style="display:flex;align-items:center;margin-bottom:1rem">
+  <h3 style="margin:0;font-size:1rem">Recent Sessions</h3>
+</div>
+
+{% if recent_sessions %}
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Course</th>
+          <th>Created by</th>
+          <th>Generated</th>
+          <th>Expires</th>
+          <th>Status</th>
+          <th>Present</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in recent_sessions %}
+        {% set expired = s.expires_at < now %}
+        <tr>
+          <td>
+            <div style="font-weight:600;font-size:.875rem">{{ s.course_name }}</div>
+            <span class="badge badge-primary" style="margin-top:2px">{{ s.course_code }}</span>
+          </td>
+          <td style="color:var(--text-muted);font-size:.82rem">{{ s.created_by_name or '—' }}</td>
+          <td style="color:var(--text-muted);font-size:.8rem">{{ s.created_at }}</td>
+          <td style="color:var(--text-muted);font-size:.8rem">{{ s.expires_at }}</td>
+          <td>
+            {% if expired %}
+              <span class="badge badge-gray">Expired</span>
+            {% else %}
+              <span class="badge badge-success badge-dot">Active</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge badge-primary" style="font-size:.85rem;padding:.3rem .75rem">{{ s.attendee_count }}</span>
+          </td>
+          <td style="text-align:right;white-space:nowrap">
+            {% if not expired %}
+            <a href="{{ url_for('admin_qr_display', session_id=s.id) }}" class="btn btn-ghost btn-sm" style="margin-right:.35rem">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              Show QR
+            </a>
+            {% endif %}
+            <a href="{{ url_for('admin_attendance', session_id=s.id) }}" class="btn btn-outline btn-sm">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              Attendance
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="card">
+  <div class="card-body" style="text-align:center;padding:2rem;color:var(--text-muted)">
+    No sessions yet. Generate a QR for a course above.
+  </div>
+</div>
+{% endif %}
+{% endblock %}

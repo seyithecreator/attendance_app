@@ -1,0 +1,33 @@
+{% extends "admin/base.html" %}
+{% block title %}Add Course{% endblock %}
+{% block page_title %}Add Course{% endblock %}
+
+{% block content %}
+<div style="max-width:520px">
+  <div class="card">
+    <div class="card-header">New Course</div>
+    <div class="card-body">
+      <form method="POST">
+        <div class="form-group">
+          <label class="form-label">Course Name</label>
+          <input type="text" name="name" class="form-control"
+                 placeholder="e.g. Introduction to Computing" autofocus required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Course Code</label>
+          <input type="text" name="code" class="form-control"
+                 placeholder="e.g. CSC101" required />
+          <p class="form-hint">Stored in uppercase. Must be unique across all courses.</p>
+        </div>
+        <div style="display:flex;gap:.75rem;margin-top:1.5rem">
+          <button type="submit" class="btn btn-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:15px;height:15px"><polyline points="20 6 9 17 4 12"/></svg>
+            Save Course
+          </button>
+          <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

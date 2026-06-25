@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Scan QR Code{% endblock %}
+{% block content %}
+<div class="scanner-page">
+  <div class="scanner-header">
+    <h2>Scan Attendance QR</h2>
+    <p>Point your camera at the QR code your lecturer is displaying.</p>
+    <div class="scanner-user">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px">
+        <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>
+      </svg>
+      {{ session.student_name }} &nbsp;·&nbsp; {{ session.student_matric }}
+    </div>
+  </div>
+
+  <div id="reader" style="width:100%;max-width:340px;margin:0 auto"></div>
+  <div id="scan-status" style="margin-top:1rem;width:100%"></div>
+
+  <p style="font-size:.78rem;color:var(--text-muted);margin-top:1.5rem">
+    Not you? <a href="{{ url_for('student_logout') }}" style="color:var(--danger)">Switch account</a>
+  </p>
+  <p style="font-size:.78rem;color:var(--text-muted);margin-top:.25rem">
+    Allow camera access when prompted by your browser.
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="{{ url_for('static', filename='js/scanner.js') }}"></script>
+{% endblock %}
