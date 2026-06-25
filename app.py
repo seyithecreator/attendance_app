@@ -7,6 +7,8 @@ import uuid
 from datetime import datetime, timedelta
 from functools import wraps
 
+import openpyxl
+from openpyxl.styles import Font, PatternFill, Alignment
 import qrcode
 from flask import (Flask, flash, g, jsonify, redirect, render_template,
                    request, send_file, session, url_for)
@@ -347,6 +349,89 @@ def admin_attendance(session_id):
     ).fetchall()
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     return render_template("admin/attendance.html", sess=sess, records=records, now=now)
+
+
+# ---------------------------------------------------------------------------
+# Admin: download attendance as Excel
+# ---------------------------------------------------------------------------
+
+@app.route("/admin/attendance/<int:session_id>/download")
+@admin_required
+def admin_attendance_download(session_id):
+    db = get_db()
+    sess = db.execute("""
+        SELECT s.*, c.name AS course_name, c.code AS course_code
+        FROM sessions s JOIN courses c ON c.id = s.course_id
+        WHERE s.id = ?
+    """, (session_id,)).fetchone()
+    if not sess:
+        flash("Session not found.", "danger")
+        return redirect(url_for("admin_dashboard"))
+
+    records = db.execute(
+        "SELECT * FROM attendance WHERE session_id = ? ORDER BY marked_at ASC",
+        (session_id,),
+    ).fetchall()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Attendance"
+
+    # Title block
+    ws.merge_cells("A1:F1")
+    ws["A1"] = f"Attendance Register — {sess['course_name']} ({sess['course_code']})"
+    ws["A1"].font = Font(bold=True, size=13)
+    ws["A1"].alignment = Alignment(horizontal="center")
+
+    ws.merge_cells("A2:F2")
+    ws["A2"] = f"Session: {sess['created_at']} UTC  |  Expires: {sess['expires_at']} UTC"
+    ws["A2"].font = Font(size=9, color="888888")
+    ws["A2"].alignment = Alignment(horizontal="center")
+
+    ws.append([])  # blank row
+
+    # Header row
+    headers = ["#", "Full Name", "Matric Number", "School Email", "Time Marked", "IP Address"]
+    header_fill = PatternFill("solid", fgColor="6D28D9")
+    header_font = Font(bold=True, color="FFFFFF")
+    ws.append(headers)
+    for cell in ws[4]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center")
+
+    # Data rows
+    for i, r in enumerate(records, 1):
+        ws.append([
+            i,
+            r["student_name"],
+            r["matric_number"],
+            r["school_email"],
+            r["marked_at"],
+            r["ip_address"] or "",
+        ])
+
+    # Summary row
+    ws.append([])
+    ws.append(["", f"Total Present: {len(records)}", "", "", "", ""])
+    last = ws.max_row
+    ws.cell(last, 2).font = Font(bold=True)
+
+    # Column widths
+    for col, width in zip("ABCDEF", [5, 28, 18, 32, 22, 16]):
+        ws.column_dimensions[col].width = width
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    filename = f"attendance_{sess['course_code']}_{sess['created_at'][:10]}.xlsx"
+    return send_file(
+        buf,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=filename,
+    )
 
 
 # ---------------------------------------------------------------------------
