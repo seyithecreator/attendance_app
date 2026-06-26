@@ -23,6 +23,11 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "xK9#mP2@vL5nQ8rT1wY4zJ7bH6cF3dA0")
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
+if not DATABASE_URL:
+    raise RuntimeError(
+        "DATABASE_URL environment variable is not set. "
+        "Add it in the Render dashboard under Environment Variables."
+    )
 QR_EXPIRY_MINUTES = 30
 QR_ROTATION_SECONDS = 120   # QR URL rotates every 2 min
 
