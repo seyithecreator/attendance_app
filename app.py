@@ -1,11 +1,14 @@
 import hashlib
 import hmac
 import io
-import sqlite3
+import os
 import time
 import uuid
 from datetime import datetime, timedelta
 from functools import wraps
+
+import psycopg2
+import psycopg2.extras
 
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment
@@ -15,9 +18,11 @@ from flask import (Flask, flash, g, jsonify, redirect, render_template,
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.secret_key = "xK9#mP2@vL5nQ8rT1wY4zJ7bH6cF3dA0"
+app.secret_key = os.environ.get("SECRET_KEY", "xK9#mP2@vL5nQ8rT1wY4zJ7bH6cF3dA0")
 
-DATABASE = "attendance.db"
+_raw_db_url = os.environ.get("DATABASE_URL", "")
+# Render supplies postgres://, but psycopg2 prefers postgresql://
+DATABASE_URL = _raw_db_url.replace("postgres://", "postgresql://", 1) if _raw_db_url.startswith("postgres://") else _raw_db_url
 QR_EXPIRY_MINUTES = 30
 QR_ROTATION_SECONDS = 120   # QR URL rotates every 2 min
 
@@ -55,12 +60,42 @@ def verify_qr_params(token, ts_str, sig):
 # Database
 # ---------------------------------------------------------------------------
 
+class _StrDictCursor(psycopg2.extras.RealDictCursor):
+    """Rows as dicts; datetime values serialised to ISO strings to match prior SQLite behaviour."""
+    @staticmethod
+    def _cast(row):
+        if row is None:
+            return None
+        return {k: v.strftime("%Y-%m-%d %H:%M:%S") if isinstance(v, datetime) else v
+                for k, v in row.items()}
+
+    def fetchone(self):
+        return self._cast(super().fetchone())
+
+    def fetchall(self):
+        return [self._cast(r) for r in super().fetchall()]
+
+
+class _PgDb:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql, params=None):
+        cur = self._conn.cursor(cursor_factory=_StrDictCursor)
+        cur.execute(sql, params or ())
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
 def get_db():
     db = getattr(g, "_database", None)
     if db is None:
-        db = g._database = sqlite3.connect(DATABASE)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys = ON")
+        db = g._database = _PgDb(psycopg2.connect(DATABASE_URL))
     return db
 
 
@@ -71,80 +106,75 @@ def close_db(exc):
         db.close()
 
 
-def _col_exists(db, table, col):
-    rows = db.execute(f"PRAGMA table_info({table})").fetchall()
-    return any(r["name"] == col for r in rows)
-
-
 def init_db():
-    db = sqlite3.connect(DATABASE)
-    db.row_factory = sqlite3.Row
-    db.executescript("""
+    conn = psycopg2.connect(DATABASE_URL)
+    cur = conn.cursor()
+
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS admins (
-            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            id            SERIAL PRIMARY KEY,
             username      TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             display_name  TEXT NOT NULL DEFAULT '',
             role          TEXT NOT NULL DEFAULT 'staff',
-            created_at    DATETIME DEFAULT CURRENT_TIMESTAMP
-        );
-
+            created_at    TIMESTAMP DEFAULT NOW()
+        )
+    """)
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS courses (
-            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            id         SERIAL PRIMARY KEY,
             name       TEXT NOT NULL,
             code       TEXT NOT NULL UNIQUE,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        );
-
+            created_at TIMESTAMP DEFAULT NOW()
+        )
+    """)
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS sessions (
-            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            id         SERIAL PRIMARY KEY,
             course_id  INTEGER REFERENCES courses(id),
             created_by INTEGER REFERENCES admins(id),
             token      TEXT UNIQUE NOT NULL,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            expires_at DATETIME NOT NULL
-        );
-
+            created_at TIMESTAMP DEFAULT NOW(),
+            expires_at TIMESTAMP NOT NULL
+        )
+    """)
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS attendance (
-            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            id            SERIAL PRIMARY KEY,
             session_id    INTEGER REFERENCES sessions(id),
             student_name  TEXT NOT NULL,
             matric_number TEXT NOT NULL,
             school_email  TEXT NOT NULL,
             ip_address    TEXT,
-            marked_at     DATETIME DEFAULT CURRENT_TIMESTAMP,
+            marked_at     TIMESTAMP DEFAULT NOW(),
             UNIQUE(session_id, matric_number)
-        );
+        )
     """)
 
-    # Migrate existing tables
-    migrations = [
-        ("admins",     "display_name", "ALTER TABLE admins ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"),
-        ("admins",     "role",         "ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'staff'"),
-        ("sessions",   "created_by",   "ALTER TABLE sessions ADD COLUMN created_by INTEGER REFERENCES admins(id)"),
-        ("attendance", "ip_address",   "ALTER TABLE attendance ADD COLUMN ip_address TEXT"),
-    ]
-    for table, col, sql in migrations:
-        if not _col_exists(db, table, col):
-            db.execute(sql)
+    for sql in [
+        "ALTER TABLE admins ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE admins ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'staff'",
+        "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_by INTEGER REFERENCES admins(id)",
+        "ALTER TABLE attendance ADD COLUMN IF NOT EXISTS ip_address TEXT",
+    ]:
+        cur.execute(sql)
 
-    # Seed default superadmin
-    existing = db.execute("SELECT id FROM admins LIMIT 1").fetchone()
+    cur.execute("SELECT id FROM admins LIMIT 1")
+    existing = cur.fetchone()
     if not existing:
-        db.execute(
-            "INSERT INTO admins (username, password_hash, display_name, role) VALUES (?, ?, ?, ?)",
+        cur.execute(
+            "INSERT INTO admins (username, password_hash, display_name, role) VALUES (%s, %s, %s, %s)",
             ("admin", generate_password_hash("admin123"), "Administrator", "superadmin"),
         )
     else:
-        # Ensure at least one superadmin exists (after migration from old schema)
-        has_super = db.execute("SELECT id FROM admins WHERE role='superadmin' LIMIT 1").fetchone()
+        cur.execute("SELECT id FROM admins WHERE role='superadmin' LIMIT 1")
+        has_super = cur.fetchone()
         if not has_super:
-            db.execute(
-                "UPDATE admins SET role='superadmin' WHERE id=(SELECT MIN(id) FROM admins)"
-            )
+            cur.execute("UPDATE admins SET role='superadmin' WHERE id=(SELECT MIN(id) FROM admins)")
 
-    db.commit()
-    db.close()
+    conn.commit()
+    cur.close()
+    conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -207,7 +237,7 @@ def admin_login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         db = get_db()
-        admin = db.execute("SELECT * FROM admins WHERE username = ?", (username,)).fetchone()
+        admin = db.execute("SELECT * FROM admins WHERE username = %s", (username,)).fetchone()
         if admin and check_password_hash(admin["password_hash"], password):
             session["admin_id"]       = admin["id"]
             session["admin_username"] = admin["username"]
@@ -278,11 +308,11 @@ def admin_new_course():
         else:
             db = get_db()
             try:
-                db.execute("INSERT INTO courses (name, code) VALUES (?, ?)", (name, code))
+                db.execute("INSERT INTO courses (name, code) VALUES (%s, %s)", (name, code))
                 db.commit()
                 flash(f'Course "{name}" added successfully.', "success")
                 return redirect(url_for("admin_dashboard"))
-            except sqlite3.IntegrityError:
+            except psycopg2.IntegrityError:
                 flash(f'Course code "{code}" already exists.', "danger")
     return render_template("admin/create_course.html")
 
@@ -295,7 +325,7 @@ def admin_new_course():
 @admin_required
 def admin_generate_session(course_id):
     db = get_db()
-    course = db.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone()
+    course = db.execute("SELECT * FROM courses WHERE id = %s", (course_id,)).fetchone()
     if not course:
         flash("Course not found.", "danger")
         return redirect(url_for("admin_dashboard"))
@@ -305,13 +335,13 @@ def admin_generate_session(course_id):
     expires_at = now + timedelta(minutes=QR_EXPIRY_MINUTES)
 
     db.execute(
-        "INSERT INTO sessions (course_id, created_by, token, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO sessions (course_id, created_by, token, created_at, expires_at) VALUES (%s, %s, %s, %s, %s)",
         (course_id, session["admin_id"], token,
          now.strftime("%Y-%m-%d %H:%M:%S"),
          expires_at.strftime("%Y-%m-%d %H:%M:%S")),
     )
     db.commit()
-    new_sess = db.execute("SELECT id FROM sessions WHERE token = ?", (token,)).fetchone()
+    new_sess = db.execute("SELECT id FROM sessions WHERE token = %s", (token,)).fetchone()
     return redirect(url_for("admin_qr_display", session_id=new_sess["id"]))
 
 
@@ -322,7 +352,7 @@ def admin_qr_display(session_id):
     sess = db.execute("""
         SELECT s.*, c.name AS course_name, c.code AS course_code
         FROM sessions s JOIN courses c ON c.id = s.course_id
-        WHERE s.id = ?
+        WHERE s.id = %s
     """, (session_id,)).fetchone()
     if not sess:
         flash("Session not found.", "danger")
@@ -338,13 +368,13 @@ def admin_attendance(session_id):
     sess = db.execute("""
         SELECT s.*, c.name AS course_name, c.code AS course_code
         FROM sessions s JOIN courses c ON c.id = s.course_id
-        WHERE s.id = ?
+        WHERE s.id = %s
     """, (session_id,)).fetchone()
     if not sess:
         flash("Session not found.", "danger")
         return redirect(url_for("admin_dashboard"))
     records = db.execute(
-        "SELECT * FROM attendance WHERE session_id = ? ORDER BY marked_at ASC",
+        "SELECT * FROM attendance WHERE session_id = %s ORDER BY marked_at ASC",
         (session_id,),
     ).fetchall()
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
@@ -362,14 +392,14 @@ def admin_attendance_download(session_id):
     sess = db.execute("""
         SELECT s.*, c.name AS course_name, c.code AS course_code
         FROM sessions s JOIN courses c ON c.id = s.course_id
-        WHERE s.id = ?
+        WHERE s.id = %s
     """, (session_id,)).fetchone()
     if not sess:
         flash("Session not found.", "danger")
         return redirect(url_for("admin_dashboard"))
 
     records = db.execute(
-        "SELECT * FROM attendance WHERE session_id = ? ORDER BY marked_at ASC",
+        "SELECT * FROM attendance WHERE session_id = %s ORDER BY marked_at ASC",
         (session_id,),
     ).fetchall()
 
@@ -474,13 +504,13 @@ def admin_staff_new():
             db = get_db()
             try:
                 db.execute(
-                    "INSERT INTO admins (username, password_hash, display_name, role) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO admins (username, password_hash, display_name, role) VALUES (%s, %s, %s, %s)",
                     (username, generate_password_hash(password), display_name, role),
                 )
                 db.commit()
                 flash(f'Staff account "{display_name}" created.', "success")
                 return redirect(url_for("admin_staff_list"))
-            except sqlite3.IntegrityError:
+            except psycopg2.IntegrityError:
                 flash(f'Username "{username}" is already taken.', "danger")
 
     return render_template("admin/staff_new.html")
@@ -493,7 +523,7 @@ def admin_staff_delete(staff_id):
         flash("You cannot delete your own account.", "danger")
         return redirect(url_for("admin_staff_list"))
     db = get_db()
-    db.execute("DELETE FROM admins WHERE id = ?", (staff_id,))
+    db.execute("DELETE FROM admins WHERE id = %s", (staff_id,))
     db.commit()
     flash("Staff account removed.", "success")
     return redirect(url_for("admin_staff_list"))
@@ -506,7 +536,7 @@ def admin_staff_delete(staff_id):
 @app.route("/qr-image/<int:session_id>")
 def qr_image(session_id):
     db = get_db()
-    sess = db.execute("SELECT token FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    sess = db.execute("SELECT token FROM sessions WHERE id = %s", (session_id,)).fetchone()
     if not sess:
         return "Not found", 404
 
@@ -608,7 +638,7 @@ def api_mark():
     db = get_db()
 
     # Validate session token
-    db_sess = db.execute("SELECT * FROM sessions WHERE token = ?", (token,)).fetchone()
+    db_sess = db.execute("SELECT * FROM sessions WHERE token = %s", (token,)).fetchone()
     if not db_sess:
         msg = "Invalid QR code. Please ask your lecturer for the correct code."
         if request.method == "GET":
@@ -635,7 +665,7 @@ def api_mark():
         db.execute(
             """INSERT INTO attendance
                (session_id, student_name, matric_number, school_email, ip_address)
-               VALUES (?, ?, ?, ?, ?)""",
+               VALUES (%s, %s, %s, %s, %s)""",
             (db_sess["id"], session["student_name"],
              session["student_matric"], session["student_email"],
              _get_client_ip()),
@@ -645,7 +675,7 @@ def api_mark():
         if request.method == "GET":
             return render_template("student/result.html", success=True, message=msg)
         return jsonify(success=True, message=msg)
-    except sqlite3.IntegrityError:
+    except psycopg2.IntegrityError:
         msg = f"Attendance already recorded for matric {session['student_matric']} in this session."
         if request.method == "GET":
             return render_template("student/result.html", success=False, message=msg, already=True)
