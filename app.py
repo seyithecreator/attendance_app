@@ -312,8 +312,8 @@ def admin_dashboard():
         LIMIT 20
     """).fetchall()
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-    total_students = db.execute("SELECT COUNT(DISTINCT matric_number) FROM attendance").fetchone()[0]
-    total_sessions = db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+    total_students = db.execute("SELECT COUNT(DISTINCT matric_number) FROM attendance").fetchone()["count"]
+    total_sessions = db.execute("SELECT COUNT(*) FROM sessions").fetchone()["count"]
     return render_template(
         "admin/dashboard.html",
         courses=courses,
