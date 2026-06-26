@@ -16,19 +16,19 @@
       <div class="form-group">
         <label class="form-label">Full Name</label>
         <input type="text" name="name" class="form-control"
-               placeholder="e.g. Oluwaseyi Olagunju"
+               placeholder="e.g. John Doe"
                value="{{ session.get('student_name', '') }}" autofocus required />
       </div>
       <div class="form-group">
         <label class="form-label">Matric Number</label>
         <input type="text" name="matric" class="form-control"
-               placeholder="e.g. 22/11635"
+               placeholder="e.g. 22/10001"
                value="{{ session.get('student_matric', '') }}" required />
       </div>
       <div class="form-group">
         <label class="form-label">School Email</label>
         <input type="email" name="email" class="form-control"
-               placeholder="e.g. s.olagunju@university.edu.ng"
+               placeholder="e.g. j.doe@university.edu.ng"
                value="{{ session.get('student_email', '') }}" required />
         <p class="form-hint">Must be your official institution email address.</p>
       </div>
