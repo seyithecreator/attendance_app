@@ -4,4 +4,4 @@ Pillow>=10.4.0
 gunicorn==21.2.0
 Werkzeug==3.0.3
 openpyxl==3.1.2
-psycopg2-binary==2.9.9
+pg8000

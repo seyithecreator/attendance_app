@@ -7,8 +7,10 @@ import uuid
 from datetime import datetime, timedelta
 from functools import wraps
 
-import psycopg2
-import psycopg2.extras
+import ssl as _ssl_module
+from urllib.parse import urlparse
+
+import pg8000.dbapi
 
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment
@@ -20,9 +22,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "xK9#mP2@vL5nQ8rT1wY4zJ7bH6cF3dA0")
 
-_raw_db_url = os.environ.get("DATABASE_URL", "")
-# Render supplies postgres://, but psycopg2 prefers postgresql://
-DATABASE_URL = _raw_db_url.replace("postgres://", "postgresql://", 1) if _raw_db_url.startswith("postgres://") else _raw_db_url
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
 QR_EXPIRY_MINUTES = 30
 QR_ROTATION_SECONDS = 120   # QR URL rotates every 2 min
 
@@ -60,20 +60,40 @@ def verify_qr_params(token, ts_str, sig):
 # Database
 # ---------------------------------------------------------------------------
 
-class _StrDictCursor(psycopg2.extras.RealDictCursor):
-    """Rows as dicts; datetime values serialised to ISO strings to match prior SQLite behaviour."""
-    @staticmethod
-    def _cast(row):
+def _pg_connect():
+    p = urlparse(DATABASE_URL)
+    ctx = _ssl_module.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = _ssl_module.CERT_NONE
+    return pg8000.dbapi.connect(
+        host=p.hostname,
+        port=p.port or 5432,
+        database=p.path.lstrip("/"),
+        user=p.username,
+        password=p.password,
+        ssl_context=ctx,
+    )
+
+
+class _DictCursor:
+    """Wraps a pg8000 cursor; returns dict rows with datetime→ISO-string conversion."""
+    def __init__(self, cur):
+        self._cur = cur
+
+    def _to_dict(self, row):
         if row is None:
             return None
-        return {k: v.strftime("%Y-%m-%d %H:%M:%S") if isinstance(v, datetime) else v
-                for k, v in row.items()}
+        cols = [d[0] for d in self._cur.description]
+        return {
+            col: val.strftime("%Y-%m-%d %H:%M:%S") if isinstance(val, datetime) else val
+            for col, val in zip(cols, row)
+        }
 
     def fetchone(self):
-        return self._cast(super().fetchone())
+        return self._to_dict(self._cur.fetchone())
 
     def fetchall(self):
-        return [self._cast(r) for r in super().fetchall()]
+        return [self._to_dict(r) for r in self._cur.fetchall()]
 
 
 class _PgDb:
@@ -81,9 +101,9 @@ class _PgDb:
         self._conn = conn
 
     def execute(self, sql, params=None):
-        cur = self._conn.cursor(cursor_factory=_StrDictCursor)
-        cur.execute(sql, params or ())
-        return cur
+        cur = self._conn.cursor()
+        cur.execute(sql, list(params) if params else [])
+        return _DictCursor(cur)
 
     def commit(self):
         self._conn.commit()
@@ -95,7 +115,7 @@ class _PgDb:
 def get_db():
     db = getattr(g, "_database", None)
     if db is None:
-        db = g._database = _PgDb(psycopg2.connect(DATABASE_URL))
+        db = g._database = _PgDb(_pg_connect())
     return db
 
 
@@ -107,7 +127,7 @@ def close_db(exc):
 
 
 def init_db():
-    conn = psycopg2.connect(DATABASE_URL)
+    conn = _pg_connect()
     cur = conn.cursor()
 
     cur.execute("""
@@ -164,7 +184,7 @@ def init_db():
     if not existing:
         cur.execute(
             "INSERT INTO admins (username, password_hash, display_name, role) VALUES (%s, %s, %s, %s)",
-            ("admin", generate_password_hash("admin123"), "Administrator", "superadmin"),
+            ["admin", generate_password_hash("admin123"), "Administrator", "superadmin"],
         )
     else:
         cur.execute("SELECT id FROM admins WHERE role='superadmin' LIMIT 1")
@@ -312,7 +332,7 @@ def admin_new_course():
                 db.commit()
                 flash(f'Course "{name}" added successfully.', "success")
                 return redirect(url_for("admin_dashboard"))
-            except psycopg2.IntegrityError:
+            except pg8000.dbapi.IntegrityError:
                 flash(f'Course code "{code}" already exists.', "danger")
     return render_template("admin/create_course.html")
 
@@ -510,7 +530,7 @@ def admin_staff_new():
                 db.commit()
                 flash(f'Staff account "{display_name}" created.', "success")
                 return redirect(url_for("admin_staff_list"))
-            except psycopg2.IntegrityError:
+            except pg8000.dbapi.IntegrityError:
                 flash(f'Username "{username}" is already taken.', "danger")
 
     return render_template("admin/staff_new.html")
@@ -675,7 +695,7 @@ def api_mark():
         if request.method == "GET":
             return render_template("student/result.html", success=True, message=msg)
         return jsonify(success=True, message=msg)
-    except psycopg2.IntegrityError:
+    except pg8000.dbapi.IntegrityError:
         msg = f"Attendance already recorded for matric {session['student_matric']} in this session."
         if request.method == "GET":
             return render_template("student/result.html", success=False, message=msg, already=True)
