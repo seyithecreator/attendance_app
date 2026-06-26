@@ -307,7 +307,7 @@ def admin_dashboard():
         JOIN courses c ON c.id = s.course_id
         LEFT JOIN attendance a ON a.session_id = s.id
         LEFT JOIN admins adm ON adm.id = s.created_by
-        GROUP BY s.id
+        GROUP BY s.id, s.created_at, s.expires_at, c.name, c.code, adm.display_name, adm.username
         ORDER BY s.created_at DESC
         LIMIT 20
     """).fetchall()
