@@ -67,6 +67,12 @@ def verify_qr_params(token, ts_str, sig):
 
 def _pg_connect():
     p = urlparse(DATABASE_URL)
+    if not p.username:
+        raise RuntimeError(
+            f"DATABASE_URL could not be parsed — "
+            f"scheme={p.scheme!r}, host={p.hostname!r}, user={p.username!r}. "
+            f"Expected format: postgresql://user:password@host/dbname"
+        )
     ctx = _ssl_module.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = _ssl_module.CERT_NONE
